@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Crypto Timeline – Live (No API Keys)</title>
+<style>
+  :root{
+    --h:560px; --pad:80px;
+    --bg:#eef2f3; --card:#ffffff; --border:#e5e7eb; --ink:#111827; --muted:#6b7280;
+    --bg-up:#e9f8ef; --bg-down:#ffe9ea; --chart:#0f172a; --chip:#111;
+    --shadow:0 1px 8px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0b0f14; --card:#0f141a; --border:#1f2937; --ink:#e5e7eb; --muted:#9ca3af;
+      --bg-up:#082314; --bg-down:#2a0f14; --chart:#e5e7eb; --chip:#e5e7eb;
+      --shadow:0 1px 10px rgba(0,0,0,.4);
+    }
+  }
+  body.dark{
+    --bg:#0b0f14; --card:#0f141a; --border:#1f2937; --ink:#e5e7eb; --muted:#9ca3af;
+    --bg-up:#082314; --bg-down:#2a0f14; --chart:#e5e7eb; --chip:#e5e7eb;
+    --shadow:0 1px 10px rgba(0,0,0,.4);
+  }
+
+  *{ box-sizing:border-box }
+  body{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header{ position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; gap:12px;
+          padding:10px 14px; background:rgba(255,255,255,.8); backdrop-filter:saturate(1.1) blur(6px); border-bottom:1px solid var(--border) }
+  body.dark header{ background:rgba(15,20,26,.7); }
+  .left{ display:flex; gap:8px; align-items:center }
+  .chip{ padding:6px 10px; border:1px solid var(--border); border-radius:10px; background:var(--card); font-weight:600 }
+  .chip.active{ background:var(--chip); color:#fff; border-color:var(--chip) }
+  .search{ display:flex; gap:8px; align-items:center }
+  .search input{ width:260px; padding:10px 12px; border:1px solid var(--border); background:var(--card); color:var(--ink); border-radius:12px; outline:none; }
+  .btn{ padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--card); cursor:pointer; color:var(--ink) }
+  .btn.primary{ background:var(--chip); color:#fff; border-color:var(--chip) }
+
+  .grid{ display:grid; grid-template-columns:340px 1fr 240px; gap:16px; padding:16px; }
+  .card{ background:var(--card); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow) }
+  .card .inner{ padding:16px }
+
+  .muted{ color:var(--muted); font-size:12px }
+  .kpi{ display:flex; justify-content:space-between; padding:6px 0; font-size:14px }
+  .good{ color:#10b981 } .bad{ color:#ef4444 }
+  .summary{ background:rgba(148,163,184,.08); border:1px dashed var(--border); border-radius:12px; padding:10px; font-size:13px; color:var(--ink) }
+
+  /* timeline */
+  .tl{ position:relative; overflow:hidden; height:var(--h) }
+  .split{ position:absolute; inset:0; display:grid; grid-template-rows:1fr 1fr; pointer-events:none }
+  .split .up{ background:var(--bg-up) } .split .down{ background:var(--bg-down) }
+  .center-line{ position:absolute; left:0; right:0; height:2px; background:#cbd5e1; transition:top .25s ease }
+  body.dark .center-line{ background:#334155 }
+  canvas#chart{ position:absolute; inset:0; }
+  .sent-box{ position:absolute; right:12px; text-align:center }
+  .sent-box .lbl{ font-size:11px; color:var(--muted) }
+  .sent-box .val{ font-size:34px; font-weight:800; margin-top:2px }
+  .bull{ top:10px } .bear{ bottom:10px }
+  .bull .val{ color:#10b981 } .bear .val{ color:#ef4444 }
+
+  .navBtn{ position:absolute; top:50%; transform:translateY(-50%);
+    background:rgba(255,255,255,.9); border:1px solid var(--border); border-radius:999px;
+    width:36px; height:36px; display:grid; place-items:center; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.08) }
+  body.dark .navBtn{ background:rgba(15,20,26,.85) }
+  .navPrev{ left:10px } .navNext{ right:10px }
+
+  .col{ position:absolute; top:0; bottom:0; transform:translateX(-50%) }
+  .vline{ position:absolute; width:2px; background:#cbd5e1 }
+  body.dark .vline{ background:#334155 }
+  .dateTag{ position:absolute; transform:translate(-50%,-50%); top:0; left:50%;
+    padding:3px 6px; border:1px solid var(--border); background:var(--card); border-radius:6px;
+    font-size:10px; color:var(--ink); white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.06) }
+  .bubble{ position:absolute; left:50%; transform:translate(-50%,0); border-radius:999px; display:grid; place-items:center; color:#fff;
+    box-shadow:0 8px 22px rgba(0,0,0,.15); cursor:default; user-select:none; transition:transform .2s ease, box-shadow .2s ease }
+  .bubble[data-url]{ cursor:pointer }
+  .bubble:hover{ transform:translate(-50%,0) scale(1.06); box-shadow:0 12px 28px rgba(0,0,0,.2) }
+  .bullB{ background:linear-gradient(145deg,#10b981,#047857) } .bearB{ background:linear-gradient(145deg,#ef4444,#b91c1c) } .neuB{ background:linear-gradient(145deg,#9ca3af,#6b7280) }
+  .btxt{ font-size:11px; font-weight:700 }
+
+  /* tooltip */
+  .tooltip{ position:fixed; z-index:50; display:none; max-width:280px;
+    background:var(--card); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px;
+    box-shadow:0 8px 22px rgba(0,0,0,.15); font-size:12px }
+  .tooltip .src{ color:var(--muted); font-size:11px; margin-top:4px }
+  .switch{ display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px }
+  .switch input{ width:40px; height:22px; appearance:none; background:#cbd5e1; border-radius:999px; position:relative; outline:none; cursor:pointer }
+  .switch input:checked{ background:#111827 }
+  .switch input::after{ content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; background:#fff; border-radius:50%; transition:left .2s ease }
+  .switch input:checked::after{ left:21px }
+</style>
+</head>
+<body>
+<header>
+  <div class="left">
+    <button class="chip active">TIMELINE</button>
+    <div class="search">
+      <input id="coinInput" placeholder="Search coin (e.g., bitcoin, ethereum, solana)" />
+      <button class="btn primary" id="loadBtn">Load</button>
+    </div>
+  </div>
+  <div class="left" id="presetBar"></div>
+  <label class="switch"><span>Dark Mode</span><input type="checkbox" id="darkToggle"></label>
+</header>
+
+<div class="grid">
+  <div class="card"><div class="inner">
+    <div id="coinTitle" style="font-weight:800; font-size:18px; margin-bottom:6px">Bitcoin (BTC)</div>
+    <div class="muted" style="margin-bottom:10px">Open sources • CoinGecko + CryptoPanic (no keys)</div>
+    <div id="stats">Loading…</div>
+    <div style="height:8px"></div>
+    <div class="summary" id="summaryBox">Summary will appear after data loads…</div>
+  </div></div>
+
+  <div class="card tl" id="timeline">
+    <div class="split"><div class="up"></div><div class="down"></div></div>
+    <canvas id="chart"></canvas>
+    <div class="center-line" id="centerLine"></div>
+    <div class="sent-box bull"><div class="lbl">Bullish</div><div class="val" id="bullPct">0%</div></div>
+    <div class="sent-box bear"><div class="lbl">Bearish</div><div class="val" id="bearPct">0%</div></div>
+    <button class="navBtn navPrev" id="prevBtn" title="Previous page">◀</button>
+    <button class="navBtn navNext" id="nextBtn" title="Next page">▶</button>
+  </div>
+
+  <div class="card"><div class="inner">
+    <div style="font-weight:700">Tips</div>
+    <div class="muted" style="margin-top:6px">Click a bubble to open the article. Arrow keys ←/→ page. Max 20 bubbles visible.</div>
+    <div class="muted" style="margin-top:10px" id="pageInfo"></div>
+  </div></div>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div id="ttTitle" style="font-weight:700"></div>
+  <div class="src" id="ttMeta"></div>
+</div>
+
+<script>
+(function(){
+  const PRESETS=[{key:'7', label:'1W', days:7},{key:'30', label:'1M', days:30},{key:'90', label:'3M', days:90}];
+  let currentPreset=PRESETS[1]; // 1M
+  const presetBar=document.getElementById('presetBar');
+  PRESETS.forEach(p=>{
+    const b=document.createElement('button'); b.className='btn'; b.textContent=p.label;
+    if(p===currentPreset){ b.classList.add('primary'); }
+    b.onclick=()=>{ [...presetBar.children].forEach(x=>x.classList.remove('primary')); b.classList.add('primary'); currentPreset=p; loadAll(); };
+    presetBar.appendChild(b);
+  });
+
+  // Dark mode toggle (persist in localStorage)
+  const darkToggle=document.getElementById('darkToggle');
+  const saved = localStorage.getItem('ctl_dark');
+  if(saved==='1' || (saved===null && window.matchMedia('(prefers-color-scheme: dark)').matches)){
+    document.body.classList.add('dark'); darkToggle.checked=true;
+  }
+  darkToggle.onchange=()=>{
+    if(darkToggle.checked){ document.body.classList.add('dark'); localStorage.setItem('ctl_dark','1'); }
+    else { document.body.classList.remove('dark'); localStorage.setItem('ctl_dark','0'); }
+  };
+
+  const coinInput=document.getElementById('coinInput');
+  const loadBtn=document.getElementById('loadBtn');
+  let coinList=null, coinId='bitcoin', coinSymbol='BTC', coinName='Bitcoin';
+
+  loadBtn.onclick=()=>{
+    const q=(coinInput.value||'').trim().toLowerCase();
+    if(!q) return;
+    const match=findCoin(q);
+    if(match){ coinId=match.id; coinSymbol=match.symbol.toUpperCase(); coinName=cap(match.name); loadAll(); }
+    else { alert('Coin not found on CoinGecko. Try \"bitcoin\", \"ethereum\", \"solana\".'); }
+  };
+
+  function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+
+  async function ensureCoinList(){
+    if(coinList) return coinList;
+    const r=await fetch('https://api.coingecko.com/api/v3/coins/list?include_platform=false');
+    coinList=await r.json(); return coinList;
+  }
+  function findCoin(q){
+    if(!coinList) return null;
+    const exact=coinList.find(c=>c.id===q||c.symbol===q||c.name.toLowerCase()===q);
+    if(exact) return exact;
+    return coinList.find(c=>c.name.toLowerCase().includes(q)||c.symbol===q);
+  }
+
+  // Elements
+  const statsBox=document.getElementById('stats');
+  const summaryBox=document.getElementById('summaryBox');
+  const coinTitle=document.getElementById('coinTitle');
+  const tl=document.getElementById('timeline');
+  const centerLine=document.getElementById('centerLine');
+  const bullPct=document.getElementById('bullPct');
+  const bearPct=document.getElementById('bearPct');
+  const prevBtn=document.getElementById('prevBtn');
+  const nextBtn=document.getElementById('nextBtn');
+  const pageInfo=document.getElementById('pageInfo');
+  const chartCanvas=document.getElementById('chart');
+  const ctx=chartCanvas.getContext('2d');
+  const tooltip=document.getElementById('tooltip');
+  const ttTitle=document.getElementById('ttTitle');
+  const ttMeta=document.getElementById('ttMeta');
+
+  let prices=[], meta={}, newsPages=[], page=0, pageCount=1;
+
+  function sentimentScore(title){
+    const t=title.toLowerCase();
+    const pos=['surge','rise','record','approve','partnership','adopt','rally','up','bull','funding','launch','growth','wins','milestone','support','integration','buy','adds','builds'];
+    const neg=['hack','ban','down','fall','plunge','lawsuit','probe','halt','outage','exploit','scam','bear','crash','sell-off','dump','delay','bug','vulnerability'];
+    let s=0; pos.forEach(k=>{ if(t.includes(k)) s+=1; }); neg.forEach(k=>{ if(t.includes(k)) s-=1; });
+    return s;
+  }
+  function relevanceScore(item){
+    const ageHours=(Date.now()-item.pub_ms)/(3600e3);
+    const recency=Math.max(0, 1 - (ageHours/(24*currentPreset.days)));
+    const sent=Math.min(1, Math.abs(item.sent)/3);
+    const src=/coindesk|cointelegraph|theblock|decrypt|bloomberg|reuters|wsj/.test((item.domain||'').toLowerCase())?1:0.7;
+    return 0.5*recency + 0.35*sent + 0.15*src;
+  }
+  function consensusFrom(item){
+    const sent=Math.min(1, Math.abs(item.sent)/3);
+    const src=/coindesk|cointelegraph|theblock|reuters|bloomberg/.test((item.domain||'').toLowerCase())?0.8:0.5;
+    return Math.max(0.2, Math.min(1, 0.45*sent + 0.55*src));
+  }
+
+  async function loadPrices(){
+    statsBox.textContent='Lade Kursdaten…';
+    const urlChart=`https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=usd&days=${currentPreset.days}`;
+    const urlMeta=`https://api.coingecko.com/api/v3/coins/${coinId}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`;
+    const [r1,r2]=await Promise.all([fetch(urlChart), fetch(urlMeta)]);
+    const data1=await r1.json(); const data2=await r2.json();
+    prices=(data1.prices||[]);
+    const m=data2.market_data||{};
+    meta={ price: m.current_price?.usd, mc: m.market_cap?.usd, vol: m.total_volume?.usd,
+           high24: m.high_24h?.usd, low24: m.low_24h?.usd, ch24: m.price_change_percentage_24h, chSel:null };
+    if(prices.length>1){
+      const first=prices[0][1], last=prices[prices.length-1][1];
+      meta.chSel=((last-first)/first)*100;
+    }
+    statsBox.innerHTML=`
+      <div class="kpi"><span>Price</span><strong>$${fmt(meta.price)}</strong></div>
+      <div class="kpi"><span>Change (${currentPreset.label})</span><strong class="${meta.chSel>=0?'good':'bad'}">${(meta.chSel??0).toFixed(2)}%</strong></div>
+      <div class="kpi"><span>24h Change</span><strong class="${meta.ch24>=0?'good':'bad'}">${(meta.ch24??0).toFixed(2)}%</strong></div>
+      <div class="kpi"><span>Market Cap</span><strong>$${fmt(meta.mc)}</strong></div>
+      <div class="kpi"><span>24h Volume</span><strong>$${fmt(meta.vol)}</strong></div>
+      <div class="kpi"><span>24h High / Low</span><strong>$${fmt(meta.high24)} / $${fmt(meta.low24)}</strong></div>
+    `;
+    coinTitle.textContent=`${cap(coinName)} (${coinSymbol})`;
+  }
+
+  async function loadNews(){
+    // CryptoPanic public endpoint (no key)
+    const base=`https://cryptopanic.com/api/v1/posts/?public=true`;
+    const r=await fetch(base);
+    const data=await r.json();
+    const raw=(data.results||[]);
+    const mapped=raw.map(x=>{
+      const title=x.title||'';
+      const link=x.url||'';
+      const pub_ms= x.published_at ? Date.parse(x.published_at) : Date.now();
+      const domain = (x.domain||'') || (link? new URL(link).hostname.replace('www.',''):'');
+      const sent=sentimentScore(title + ' ' + (x.sentiment||''));
+      return { title, url:link, pub_ms, domain, sent };
+    }).filter(x=>x.url && x.title);
+
+    const kw = coinName.toLowerCase();
+    const sy = coinSymbol.toLowerCase();
+    const byCoin = mapped.filter(m=> m.title.toLowerCase().includes(kw) || m.title.toLowerCase().includes(sy));
+
+    const pool = (byCoin.length>=20 ? byCoin : mapped).sort((a,b)=> relevanceScore(b) - relevanceScore(a));
+    newsPages=[];
+    for(let i=0;i<pool.length;i+=20){ newsPages.push(pool.slice(i,i+20)); }
+    if(newsPages.length===0) newsPages=[[]];
+    page=0; pageCount=Math.max(1, newsPages.length);
+  }
+
+  function fmt(v){ if(v==null) return '—'; if(v>1e12) return (v/1e12).toFixed(2)+'T'; if(v>1e9) return (v/1e9).toFixed(2)+'B'; if(v>1e6) return (v/1e6).toFixed(2)+'M'; return (Math.round(v*100)/100).toLocaleString(); }
+
+  function setSentimentPerc(items){
+    const bull = items.filter(n=>n.sent>0).length;
+    const bear = items.filter(n=>n.sent<0).length;
+    const total = bull+bear;
+    bullPct.textContent = (total? Math.round(bull/total*100):0) + '%';
+    bearPct.textContent = (total? Math.round(bear/total*100):0) + '%';
+  }
+
+  function drawChart(){
+    const w=tl.clientWidth, h=tl.clientHeight;
+    chartCanvas.width=w; chartCanvas.height=h;
+    ctx.clearRect(0,0,w,h);
+    if(!prices.length) return;
+
+    const startMs=prices[0][0], endMs=prices[prices.length-1][0];
+    const padX=20, padY=24;
+    const vals=prices.map(p=>p[1]);
+    const min=Math.min(...vals), max=Math.max(...vals);
+    const sx = ms => padX + ((ms-startMs)/(endMs-startMs))*(w-padX*2);
+    const sy = v  => padY + (1 - (v-min)/(max-min))*(h-padY*2);
+
+    ctx.beginPath();
+    prices.forEach((p,i)=>{ const x=sx(p[0]), y=sy(p[1]); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.lineWidth=2; ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--chart').trim() || '#0f172a';
+    ctx.globalAlpha=.7; ctx.stroke(); ctx.globalAlpha=1;
+  }
+
+  function distFromConsensus(c){ return 30 + c*170; }
+  function sizeFromRel(r){ return 22 + r*48; } // r 0..1
+
+  function renderPage(){
+    [...tl.querySelectorAll('.col')].forEach(n=>n.remove());
+
+    const src=(newsPages[page]||[]);
+    const items = src.map(it => ({
+      title: it.title,
+      url: it.url,
+      date: new Date(it.pub_ms).toISOString(),
+      domain: it.domain,
+      sent: it.sent,
+      sentiment: it.sent>0 ? 'bullish' : it.sent<0 ? 'bearish' : 'neutral',
+      consensus: consensusFrom(it),
+      relevance: Math.round(50 + relevanceScore(it)*50) // 50..100
+    }));
+    const visible = items.slice(0,20);
+    setSentimentPerc(visible);
+
+    const bull=visible.filter(n=>n.sentiment==='bullish').length;
+    const bear=visible.filter(n=>n.sentiment==='bearish').length;
+    const total=Math.max(1,bull+bear);
+    const shift=((bear-bull)/total)*60;
+    const h=tl.clientHeight;
+    const centerY=h/2 + shift;
+    centerLine.style.top=centerY+'px';
+
+    if(!prices.length) return;
+    const startMs=prices[0][0], endMs=prices[prices.length-1][0];
+    visible.sort((a,b)=> new Date(a.date)-new Date(b.date));
+    const w=tl.clientWidth;
+
+    visible.forEach(n=>{
+      const ms=new Date(n.date).getTime();
+      const x = 80 + ((ms-startMs)/(endMs-startMs))*(w-160);
+      const y = n.sentiment==='bullish' ? centerY - distFromConsensus(n.consensus)
+                : n.sentiment==='bearish' ? centerY + distFromConsensus(n.consensus) : centerY;
+      const size = sizeFromRel(n.relevance/100);
+
+      const col=document.createElement('div'); col.className='col'; col.style.left=x+'px';
+
+      const v=document.createElement('div'); v.className='vline';
+      v.style.top=Math.min(centerY,y)+'px'; v.style.height=Math.abs(centerY-y)+'px'; v.style.left='50%'; v.style.transform='translateX(-50%)';
+      v.style.background = n.sentiment==='neutral'? 'rgba(203,213,225,.6)' : getComputedStyle(document.body).classList.contains('dark') ? '#334155' : '#cbd5e1';
+
+      const tag=document.createElement('div'); tag.className='dateTag'; tag.style.top=centerY+'px'; tag.textContent=new Date(n.date).toLocaleDateString();
+
+      const b=document.createElement('div');
+      b.className='bubble '+(n.sentiment==='bullish'?'bullB':n.sentiment==='bearish'?'bearB':'neuB');
+      b.style.width=size+'px'; b.style.height=size+'px'; b.style.top=(y - size/2)+'px';
+      b.title=n.title;
+      b.dataset.title = n.title;
+      b.dataset.domain = n.domain || '';
+      b.dataset.date = new Date(n.date).toLocaleString();
+      b.dataset.url = n.url || '';
+
+      if(n.url){ b.setAttribute('data-url','1'); b.onclick=()=>window.open(n.url,'_blank'); }
+      const t=document.createElement('div'); t.className='btxt'; t.textContent=n.relevance; b.appendChild(t);
+
+      // Tooltip handlers
+      b.addEventListener('mouseenter', (e)=>{
+        ttTitle.textContent = n.title;
+        ttMeta.textContent = `${n.domain || 'Source'} • ${new Date(n.date).toLocaleString()}`;
+        tooltip.style.display='block';
+        positionTooltip(e);
+      });
+      b.addEventListener('mousemove', positionTooltip);
+      b.addEventListener('mouseleave', ()=>{ tooltip.style.display='none'; });
+
+      col.appendChild(v); col.appendChild(tag); col.appendChild(b); tl.appendChild(col);
+    });
+
+    pageInfo.textContent = `Page ${page+1} / ${pageCount}`;
+  }
+
+  function positionTooltip(e){
+    const pad=12;
+    let x=e.clientX + pad, y=e.clientY + pad;
+    const rect=tooltip.getBoundingClientRect();
+    if(x + rect.width > window.innerWidth - 10) x = e.clientX - rect.width - pad;
+    if(y + rect.height > window.innerHeight - 10) y = e.clientY - rect.height - pad;
+    tooltip.style.left=x+'px'; tooltip.style.top=y+'px';
+  }
+
+  function summarize(){
+    if(!prices.length){ summaryBox.textContent='—'; return; }
+    const first=prices[0][1], last=prices[prices.length-1][1];
+    const ch=((last-first)/first)*100;
+    const visible=(newsPages[page]||[]);
+    const bull=visible.filter(n=>n.sent>0).length;
+    const bear=visible.filter(n=>n.sent<0).length;
+    const most=visible[0];
+    summaryBox.innerHTML = `
+      <div><strong>${coinName}</strong> moved <strong class="${ch>=0?'good':'bad'}">${ch.toFixed(2)}%</strong> over the last <strong>${currentPreset.label}</strong>.</div>
+      <div>News mix (this page): <strong>${bull}</strong> bullish / <strong>${bear}</strong> bearish.</div>
+      ${most? `<div>Most impactful: <em>${most.title}</em></div>`:''}
+    `;
+  }
+
+  function drawChart(){
+    const w=tl.clientWidth, h=tl.clientHeight;
+    chartCanvas.width=w; chartCanvas.height=h;
+    ctx.clearRect(0,0,w,h);
+    if(!prices.length) return;
+
+    const startMs=prices[0][0], endMs=prices[prices.length-1][0];
+    const padX=20, padY=24;
+    const vals=prices.map(p=>p[1]);
+    const min=Math.min(...vals), max=Math.max(...vals);
+    const sx = ms => padX + ((ms-startMs)/(endMs-startMs))*(w-padX*2);
+    const sy = v  => padY + (1 - (v-min)/(max-min))*(h-padY*2);
+
+    ctx.beginPath();
+    prices.forEach((p,i)=>{ const x=sx(p[0]), y=sy(p[1]); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.lineWidth=2; ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--chart').trim() || '#0f172a';
+    ctx.globalAlpha=.7; ctx.stroke(); ctx.globalAlpha=1;
+  }
+
+  function drawAll(){ drawChart(); renderPage(); summarize(); }
+
+  prevBtn.onclick=()=>{ if(pageCount>1){ page=(page-1+pageCount)%pageCount; drawAll(); } };
+  nextBtn.onclick=()=>{ if(pageCount>1){ page=(page+1)%pageCount; drawAll(); } };
+  window.addEventListener('keydown', e=>{ if(e.key==='ArrowLeft') prevBtn.click(); if(e.key==='ArrowRight') nextBtn.click(); });
+  window.addEventListener('resize', drawAll);
+
+  async function loadAll(){
+    await ensureCoinList();
+    await Promise.all([loadPrices(), loadNews()]);
+    pageCount=Math.max(1, newsPages.length);
+    drawAll();
+  }
+
+  loadAll();
+})();
+</script>
+</body>
+</html>
